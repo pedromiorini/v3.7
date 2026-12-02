@@ -34,6 +34,24 @@ def test_simulation_writes_labeled_log_to_new_path_and_refuses_overwrite(tmp_pat
     assert SIMULATION_DEFAULT_OUTPUT != ROOT / "data" / "triade_log.json"
 
 
+def test_simulation_write_failure_does_not_publish_or_leave_temp(tmp_path, monkeypatch):
+    output = tmp_path / "partial.generated.json"
+    simulation = TriadeCognitiva()
+    simulation.phi_global_history = [0.5]
+
+    def fail_after_partial_write(_results, stream, **kwargs):
+        stream.write('{"partial":')
+        raise OSError("simulated write failure")
+
+    monkeypatch.setattr("src.diwt_v37_experiment.json.dump", fail_after_partial_write)
+
+    with pytest.raises(OSError, match="simulated write failure"):
+        simulation.save_results(output)
+
+    assert not output.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
 def test_visualizer_plots_recorded_log_to_new_path_and_refuses_overwrite(tmp_path):
     archived_log = load_results(ROOT / "data" / "triade_log.json")
     output = tmp_path / "state.generated.png"

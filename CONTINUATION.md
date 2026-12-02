@@ -225,3 +225,38 @@ git diff --check
 ```
 
 A instalação verificada usou CPython 3.12.3 e pip 24.0; versões instaladas: MNE 1.13.2, NumPy 2.5.5, SciPy 1.18.1, scikit-learn 1.9.1 e pytest 9.1.1. Nenhum EDF foi baixado e nenhum experimento EEG foi executado; os testes usam dados sintéticos/stubs. O lock foi instalado/validado somente em Linux x86_64 com glibc 2.39. Ele não fixa o patch do Python, o `pip` ou o próprio uv, e não foi validado em outras plataformas/arquiteturas; não se afirma cobertura universal. O venv descartável foi criado fora do checkout.
+
+## Correção da publicação do log da simulação v3.7 — 2026-12-02
+
+Base local: branch `master` e referência de acompanhamento `origin/master` em `5895e0ea240a7456029a001c4071094e8e4502fd`; o checkout estava limpo antes da mudança. Alterados somente `src/diwt_v37_experiment.py`, `tests/test_v37_simulation_outputs.py` e este registro. Sem stage, commit ou push.
+
+- `save_results()` agora serializa JSON e newline num temporário exclusivo no mesmo diretório do destino. Só depois de fechar a serialização publica o destino com `os.link`, que falha se o caminho já existir; não há fallback que possa sobrescrever. O temporário é removido em sucesso ou erro.
+- A nova regressão injeta uma escrita parcial em `json.dump` seguida por `OSError` e exige que não reste destino nem arquivo temporário. Antes da correção, o teste falhou porque o destino parcial existia. Os testes existentes continuam cobrindo gravação válida e recusa de sobrescrita.
+
+### Verificação desta etapa
+
+```bash
+# Linha de base, antes de adicionar a regressão
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/test_v37_simulation_outputs.py
+# 3 passed
+
+# Regressão contra a implementação anterior: falha esperada, destino parcial presente
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/test_v37_simulation_outputs.py -k simulation_write_failure
+# 1 failed, 3 deselected (falha na asserção de que o destino não existe)
+
+# Depois da correção
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -p no:cacheprovider tests/test_v37_simulation_outputs.py
+# 4 passed
+
+PYTHONDONTWRITEBYTECODE=1 python3 -m pytest -q -rs -p no:cacheprovider
+# 67 passed, 1 skipped; o skip é tests/test_eeg_loso.py:90, pois MNE não está instalado
+
+PYTHONPYCACHEPREFIX=/tmp/diwt-v37-simulation-save-pycache python3 -m py_compile \
+  src/diwt_v37_experiment.py tests/test_v37_simulation_outputs.py
+# passed
+
+git diff --check
+# verificação final após esta atualização de continuidade
+```
+
+A publicação depende de suporte a hard links no filesystem; se indisponível, a operação deve falhar explicitamente, sem fallback de sobrescrita. O teste cobre falha de serialização após escrita parcial e a suíte cobre a colisão com destino existente; não foram testadas falhas físicas de energia nem garantida durabilidade após reinicialização. Não houve mudança ou reexecução dos experimentos/dados EEG.

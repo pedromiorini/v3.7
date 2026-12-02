@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
+import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -96,9 +98,28 @@ class TriadeCognitiva:
 
         output = Path(output_path).expanduser().resolve()
         output.parent.mkdir(parents=True, exist_ok=True)
-        with output.open("x", encoding="utf-8") as stream:
-            json.dump(results, stream, indent=2)
-            stream.write("\n")
+        temporary: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=output.parent,
+                prefix=f".{output.name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as stream:
+                temporary = Path(stream.name)
+                json.dump(results, stream, indent=2)
+                stream.write("\n")
+            # Same-directory hard-link publication is atomic and exclusive.
+            # If another writer created the destination, fail without fallback.
+            os.link(temporary, output)
+        finally:
+            if temporary is not None:
+                try:
+                    temporary.unlink()
+                except FileNotFoundError:
+                    pass
 
         print(f"Simulation log saved without overwriting: {output}")
         print(f"Threshold interventions in this simulation: {self.interventions}")
